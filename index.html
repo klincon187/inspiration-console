@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARCHIVE // CONSOLE</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --fg: #f2f2f2;
+      --green: #39ff14;
+      --dim: #7a7a7a;
+      --line: #242424;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: "Courier New", Courier, monospace;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      padding: 12px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      color: var(--green);
+      font-weight: bold;
+      letter-spacing: 0.08em;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--fg);
+      background: var(--bg);
+      border: 1px solid var(--dim);
+      padding: 7px 10px;
+    }
+
+    button {
+      cursor: pointer;
+      color: var(--green);
+      border-color: var(--green);
+    }
+
+    button:hover, button.active {
+      background: var(--green);
+      color: var(--bg);
+    }
+
+    button.secondary {
+      color: var(--fg);
+      border-color: var(--dim);
+    }
+
+    button.secondary:hover {
+      background: var(--fg);
+      color: var(--bg);
+    }
+
+    .tagbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .tag-btn {
+      padding: 4px 8px;
+      font-size: 12px;
+      border-color: var(--line);
+      color: var(--dim);
+    }
+
+    .tag-btn.active {
+      border-color: var(--green);
+      background: var(--green);
+      color: var(--bg);
+    }
+
+    /* Drawer for adding/scraping links */
+    #drawer {
+      display: none;
+      border-bottom: 1px solid var(--green);
+      padding: 14px;
+      background: #050505;
+    }
+
+    #drawer.open { display: block; }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .row input[type="url"],
+    .row input[type="text"],
+    textarea {
+      flex: 1 1 240px;
+    }
+
+    .status {
+      color: var(--green);
+      font-size: 12px;
+      margin-bottom: 10px;
+      min-height: 18px;
+    }
+
+    .picker {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+      gap: 6px;
+      margin-bottom: 12px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .thumb {
+      aspect-ratio: 1 / 1;
+      border: 2px solid transparent;
+      overflow: hidden;
+      cursor: pointer;
+      background: #111;
+    }
+
+    .thumb.selected {
+      border-color: var(--green);
+    }
+
+    .thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Borderless square Pinterest grid */
+    #grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+    }
+
+    @media (max-width: 900px) {
+      #grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    @media (max-width: 560px) {
+      #grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .tile {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      padding: 0;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      background: #0b0b0b;
+      overflow: hidden;
+      cursor: pointer;
+      display: block;
+    }
+
+    .tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .tile:hover {
+      outline: 2px solid var(--green);
+      outline-offset: -2px;
+      z-index: 2;
+    }
+
+    /* Detail modal */
+    #modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.9);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    #modal.open { display: flex; }
+
+    .box {
+      width: 100%;
+      max-width: 760px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--green);
+      padding: 16px;
+    }
+
+    .box img {
+      width: 100%;
+      max-height: 420px;
+      object-fit: contain;
+      background: #050505;
+      display: block;
+      margin-bottom: 12px;
+    }
+
+    .box h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: var(--green);
+    }
+
+    .box p {
+      margin: 0 0 12px;
+      white-space: pre-wrap;
+    }
+
+    .meta-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+      color: var(--dim);
+      font-size: 12px;
+    }
+
+    .box-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    a { color: var(--green); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">&gt; ARCHIVE_BOARD</div>
+    <div class="controls">
+      <button id="toggleDrawerBtn">+ ADD_URL</button>
+      <button class="secondary" id="exportBtn">EXPORT_JSON</button>
+      <button class="secondary" id="importBtn">IMPORT_JSON</button>
+      <input type="file" id="importFile" accept="application/json" hidden />
+    </div>
+  </header>
+
+  <section id="drawer">
+    <div class="row">
+      <input id="urlInput" type="url" placeholder="https://example.com/article" />
+      <button id="fetchBtn">FETCH_META</button>
+    </div>
+    <div class="status" id="status"></div>
+
+    <div class="row">
+      <input id="titleInput" type="text" placeholder="Editable title..." />
+      <input id="tagsInput" type="text" placeholder="Tags (comma separated: art, ideas, nature)" />
+    </div>
+    <div class="row">
+      <textarea id="descInput" rows="3" placeholder="Brief description / notes..."></textarea>
+    </div>
+
+    <div class="picker" id="imagePicker"></div>
+
+    <div class="row">
+      <input id="customImgInput" type="text" placeholder="Or paste custom image URL..." />
+      <button id="addCustomImgBtn" class="secondary">USE_IMAGE</button>
+      <button id="saveBtn">SAVE_SQUARE</button>
+      <button id="cancelBtn" class="secondary">CANCEL</button>
+    </div>
+  </section>
+
+  <nav class="tagbar" id="tagbar"></nav>
+  <main id="grid"></main>
+
+  <div id="modal" role="dialog" aria-modal="true">
+    <div class="box" id="modalBox"></div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "archive_board_v1";
+    // Point this to your deployed serverless function endpoint
+    const SCRAPE_ENDPOINT = "/api/scrape"; // or "/.netlify/functions/scrape"
+
+    const SEED_ITEMS = [
+      {
+        id: "seed-1",
+        url: "https://en.wikipedia.org/wiki/Hilma_af_Klint",
+        title: "Hilma af Klint — Paintings for the Temple",
+        description: "Early abstract works exploring spiritual geometry and botanical forms.",
+        image: "https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Hilma_af_Klint_Altarpiece.jpg/800px-Hilma_af_Klint_Altarpiece.jpg",
+        tags: ["art", "ideas", "people"]
+      },
+      {
+        id: "seed-2",
+        url: "https://en.wikipedia.org/wiki/Romanesco_broccoli",
+        title: "Romanesco Fractal Morphology",
+        description: "Self-similar logarithmic spirals in nature.",
+        image: "https://upload.wikimedia.org/wikipedia/commons/thumb/c/ca/Romanesco_broccoli_%28Brassica_oleracea%29.jpg/800px-Romanesco_broccoli_%28Brassica_oleracea%29.jpg",
+        tags: ["nature", "ideas"]
+      }
+    ];
+
+    let items = loadItems();
+    let activeTag = "ALL";
+    let selectedImage = "";
+
+    const drawer = document.getElementById("drawer");
+    const grid = document.getElementById("grid");
+    const tagbar = document.getElementById("tagbar");
+    const modal = document.getElementById("modal");
+    const modalBox = document.getElementById("modalBox");
+    const statusEl = document.getElementById("status");
+    const pickerEl = document.getElementById("imagePicker");
+
+    function loadItems() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return SEED_ITEMS;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : SEED_ITEMS;
+      } catch {
+        return SEED_ITEMS;
+      }
+    }
+
+    function saveItems() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    function parseTags(str) {
+      return [...new Set(
+        str.split(",")
+          .map(t => t.trim().toLowerCase().replace(/^#/, ""))
+          .filter(Boolean)
+      )];
+    }
+
+    function renderTags() {
+      const counts = new Map();
+      for (const item of items) {
+        for (const t of item.tags || []) {
+          counts.set(t, (counts.get(t) || 0) + 1);
+        }
+      }
+      const tags = ["ALL", ...Array.from(counts.keys()).sort()];
+      tagbar.innerHTML = "";
+      for (const t of tags) {
+        const btn = document.createElement("button");
+        btn.className = "tag-btn" + (activeTag === t ? " active" : "");
+        const count = t === "ALL" ? items.length : counts.get(t);
+        btn.textContent = t === "ALL" ? `[ALL:${count}]` : `[#${t}:${count}]`;
+        btn.onclick = () => {
+          activeTag = t;
+          renderTags();
+          renderGrid();
+        };
+        tagbar.appendChild(btn);
+      }
+    }
+
+    function renderGrid() {
+      const visible = activeTag === "ALL"
+        ? items
+        : items.filter(it => (it.tags || []).includes(activeTag));
+
+      grid.innerHTML = "";
+      for (const item of visible) {
+        const btn = document.createElement("button");
+        btn.className = "tile";
+        btn.title = item.title;
+        const img = document.createElement("img");
+        img.src = item.image;
+        img.alt = item.title;
+        img.loading = "lazy";
+        btn.appendChild(img);
+        btn.onclick = () => openModal(item.id);
+        grid.appendChild(btn);
+      }
+    }
+
+    function renderPicker(urls) {
+      pickerEl.innerHTML = "";
+      urls.forEach((u, idx) => {
+        const div = document.createElement("div");
+        div.className = "thumb" + (u === selectedImage ? " selected" : "");
+        const img = document.createElement("img");
+        img.src = u;
+        img.alt = `Candidate ${idx + 1}`;
+        img.onerror = () => div.remove();
+        div.appendChild(img);
+        div.onclick = () => {
+          selectedImage = u;
+          renderPicker(urls);
+          statusEl.textContent = `SELECTED: ${u}`;
+        };
+        pickerEl.appendChild(div);
+      });
+    }
+
+    function openModal(id) {
+      const item = items.find(x => x.id === id);
+      if (!item) return;
+      modalBox.innerHTML = `
+        <img src="${escapeAttr(item.image)}" alt="${escapeAttr(item.title)}" />
+        <h2>${escapeHtml(item.title)}</h2>
+        <p>${escapeHtml(item.description || "")}</p>
+        <div class="meta-tags">${(item.tags || []).map(t => `<span>#${escapeHtml(t)}</span>`).join("")}</div>
+        <div class="box-actions">
+          <a href="${escapeAttr(item.url)}" target="_blank" rel="noopener noreferrer">[OPEN_SOURCE ↗]</a>
+          <button class="secondary" id="delItemBtn">DELETE</button>
+          <button id="closeModalBtn">CLOSE</button>
+        </div>
+      `;
+      modal.classList.add("open");
+      document.getElementById("closeModalBtn").onclick = () => modal.classList.remove("open");
+      document.getElementById("delItemBtn").onclick = () => {
+        items = items.filter(x => x.id !== id);
+        saveItems();
+        renderTags();
+        renderGrid();
+        modal.classList.remove("open");
+      };
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function escapeAttr(s) { return escapeHtml(s); }
+
+    document.getElementById("toggleDrawerBtn").onclick = () => {
+      drawer.classList.toggle("open");
+      document.getElementById("urlInput").focus();
+    };
+    document.getElementById("cancelBtn").onclick = () => drawer.classList.remove("open");
+
+    document.getElementById("fetchBtn").onclick = async () => {
+      const url = document.getElementById("urlInput").value.trim();
+      if (!url) return;
+      statusEl.textContent = "SCRAPING...";
+      try {
+        const res = await fetch(`${SCRAPE_ENDPOINT}?url=${encodeURIComponent(url)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Scrape failed");
+
+        document.getElementById("titleInput").value = data.title || url;
+        document.getElementById("descInput").value = data.description || "";
+        const imgs = data.images || [];
+        selectedImage = imgs[0] || "";
+        renderPicker(imgs);
+        statusEl.textContent = `FOUND ${imgs.length} IMAGE(S). CLICK ONE TO SELECT.`;
+      } catch (err) {
+        statusEl.textContent = `ERR: ${err.message} (YOU CAN STILL PASTE A CUSTOM IMAGE URL)`;
+      }
+    };
+
+    document.getElementById("addCustomImgBtn").onclick = () => {
+      const u = document.getElementById("customImgInput").value.trim();
+      if (!u) return;
+      selectedImage = u;
+      const existing = Array.from(pickerEl.querySelectorAll("img")).map(i => i.src);
+      renderPicker([u, ...existing]);
+      statusEl.textContent = `CUSTOM IMAGE SELECTED: ${u}`;
+    };
+
+    document.getElementById("saveBtn").onclick = () => {
+      const url = document.getElementById("urlInput").value.trim();
+      const title = document.getElementById("titleInput").value.trim() || url;
+      const description = document.getElementById("descInput").value.trim();
+      const tags = parseTags(document.getElementById("tagsInput").value);
+      const image = selectedImage || document.getElementById("customImgInput").value.trim();
+
+      if (!url || !image) {
+        statusEl.textContent = "ERR: NEED BOTH A LINK URL AND AN IMAGE.";
+        return;
+      }
+
+      items.unshift({
+        id: String(Date.now()),
+        url,
+        title,
+        description,
+        image,
+        tags
+      });
+      saveItems();
+      renderTags();
+      renderGrid();
+
+      document.getElementById("urlInput").value = "";
+      document.getElementById("titleInput").value = "";
+      document.getElementById("descInput").value = "";
+      document.getElementById("tagsInput").value = "";
+      document.getElementById("customImgInput").value = "";
+      pickerEl.innerHTML = "";
+      selectedImage = "";
+      statusEl.textContent = "SAVED.";
+      drawer.classList.remove("open");
+    };
+
+    modal.onclick = (e) => {
+      if (e.target === modal) modal.classList.remove("open");
+    };
+
+    document.getElementById("exportBtn").onclick = () => {
+      const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "archive-board.json";
+      a.click();
+    };
+
+    const importFile = document.getElementById("importFile");
+    document.getElementById("importBtn").onclick = () => importFile.click();
+    importFile.onchange = async () => {
+      const file = importFile.files[0];
+      if (!file) return;
+      const parsed = JSON.parse(await file.text());
+      if (Array.isArray(parsed)) {
+        items = parsed;
+        saveItems();
+        activeTag = "ALL";
+        renderTags();
+        renderGrid();
+      }
+    };
+
+    renderTags();
+    renderGrid();
+  </script>
+</body>
+</html>
