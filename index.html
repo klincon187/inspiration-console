@@ -82,6 +82,16 @@
       color: var(--bg);
     }
 
+    .status-bar {
+      color: var(--green);
+      font-size: 12px;
+      padding: 7px 14px;
+      border-bottom: 1px solid var(--line);
+      background: #050505;
+      min-height: 32px;
+      word-break: break-word;
+    }
+
     .tagbar {
       display: flex;
       flex-wrap: wrap;
@@ -124,13 +134,6 @@
     .row input[type="text"],
     textarea {
       flex: 1 1 240px;
-    }
-
-    .status {
-      color: var(--green);
-      font-size: 12px;
-      margin-bottom: 10px;
-      min-height: 18px;
     }
 
     .picker {
@@ -270,18 +273,20 @@
     <div class="brand">&gt; ARCHIVE_BOARD</div>
     <div class="controls">
       <button id="toggleDrawerBtn">+ ADD_URL</button>
+      <button class="secondary" id="syncBtn">SYNC</button>
       <button class="secondary" id="exportBtn">EXPORT_JSON</button>
       <button class="secondary" id="importBtn">IMPORT_JSON</button>
       <input type="file" id="importFile" accept="application/json" hidden />
     </div>
   </header>
 
+  <div class="status-bar" id="status">READY.</div>
+
   <section id="drawer">
     <div class="row">
       <input id="urlInput" type="url" placeholder="https://example.com/article" />
       <button id="fetchBtn">FETCH_META</button>
     </div>
-    <div class="status" id="status"></div>
 
     <div class="row">
       <input id="titleInput" type="text" placeholder="Editable title..." />
@@ -307,12 +312,14 @@
   <div id="modal" role="dialog" aria-modal="true">
     <div class="box" id="modalBox"></div>
   </div>
-<script>
+
+  <script>
     const STORAGE_KEY = "archive_board_v1";
     const SCRAPE_ENDPOINT = "/api/scrape"; // or "/.netlify/functions/scrape"
 
-    const SUPABASE_URL = "https://yrtxojslxwxlfhcmaksw.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_Q-7OcyWAgVQ1eN8jInrhqQ_VBucNIWZ";
+    // Replace with your Supabase Project URL (no /rest/v1/) and publishable/anon key
+    const SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co";
+    const SUPABASE_ANON_KEY = "YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY";
 
     const SEED_ITEMS = [
       {
@@ -345,10 +352,24 @@
     const statusEl = document.getElementById("status");
     const pickerEl = document.getElementById("imagePicker");
 
+    function baseSupabaseUrl() {
+      return SUPABASE_URL.trim().replace(/\/rest\/v1\/?$/i, "").replace(/\/+$/, "");
+    }
+
+    function isSupabaseConfigured() {
+      const url = baseSupabaseUrl();
+      return (
+        url.startsWith("https://") &&
+        !url.includes("YOUR_PROJECT_REF") &&
+        SUPABASE_ANON_KEY &&
+        !SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_")
+      );
+    }
+
     function supabaseHeaders(extra = {}) {
       return {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        apikey: SUPABASE_ANON_KEY.trim(),
+        Authorization: `Bearer ${SUPABASE_ANON_KEY.trim()}`,
         "Content-Type": "application/json",
         ...extra
       };
@@ -370,10 +391,11 @@
     }
 
     async function fetchRemoteItems() {
-      const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/archive_items?select=*&order=created_at.desc`;
+      const endpoint = `${baseSupabaseUrl()}/rest/v1/archive_items?select=*&order=created_at.desc`;
       const res = await fetch(endpoint, { headers: supabaseHeaders() });
-      if (!res.ok) throw new Error(`Supabase GET ${res.status}`);
-      const rows = await res.json();
+      const text = await res.text();
+      if (!res.ok) throw new Error(`GET ${res.status}: ${text}`);
+      const rows = JSON.parse(text);
       return rows.map(r => ({
         id: r.id,
         url: r.url,
@@ -385,7 +407,7 @@
     }
 
     async function upsertRemoteItem(item) {
-      const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/archive_items`;
+      const endpoint = `${baseSupabaseUrl()}/rest/v1/archive_items`;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: supabaseHeaders({ Prefer: "resolution=merge-duplicates,return=minimal" }),
@@ -398,28 +420,39 @@
           tags: item.tags
         })
       });
-      if (!res.ok) throw new Error(`Supabase SAVE ${res.status}`);
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`SAVE ${res.status}: ${text}`);
+      }
     }
 
     async function deleteRemoteItem(id) {
-      const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/archive_items?id=eq.${encodeURIComponent(id)}`;
+      const endpoint = `${baseSupabaseUrl()}/rest/v1/archive_items?id=eq.${encodeURIComponent(id)}`;
       const res = await fetch(endpoint, {
         method: "DELETE",
         headers: supabaseHeaders({ Prefer: "return=minimal" })
       });
-      if (!res.ok) throw new Error(`Supabase DELETE ${res.status}`);
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`DELETE ${res.status}: ${text}`);
+      }
     }
 
     async function syncFromCloud(showMessage = false) {
+      if (!isSupabaseConfigured()) {
+        if (showMessage) statusEl.textContent = "SUPABASE NOT CONFIGURED (LOCAL ONLY).";
+        return;
+      }
+      if (showMessage) statusEl.textContent = "SYNCING...";
       try {
         const remote = await fetchRemoteItems();
         items = remote;
         saveLocalItems();
         renderTags();
         renderGrid();
-        if (showMessage) statusEl.textContent = `SYNCED (${items.length} ITEMS).`;
+        statusEl.textContent = `SYNCED (${items.length} ITEMS).`;
       } catch (err) {
-        if (showMessage) statusEl.textContent = `SYNC_ERR: ${err.message}`;
+        statusEl.textContent = `SYNC_ERR: ${err.message}`;
       }
     }
 
@@ -515,8 +548,13 @@
         renderTags();
         renderGrid();
         modal.classList.remove("open");
+        if (!isSupabaseConfigured()) {
+          statusEl.textContent = "DELETED LOCALLY.";
+          return;
+        }
         try {
           await deleteRemoteItem(id);
+          statusEl.textContent = "DELETED & SYNCED.";
         } catch (err) {
           statusEl.textContent = `DEL_SYNC_ERR: ${err.message}`;
         }
@@ -532,6 +570,7 @@
       drawer.classList.toggle("open");
       document.getElementById("urlInput").focus();
     };
+    document.getElementById("syncBtn").onclick = () => syncFromCloud(true);
     document.getElementById("cancelBtn").onclick = () => drawer.classList.remove("open");
 
     document.getElementById("fetchBtn").onclick = async () => {
@@ -598,6 +637,12 @@
       selectedImage = "";
       drawer.classList.remove("open");
 
+      if (!isSupabaseConfigured()) {
+        statusEl.textContent = "SAVED LOCALLY (SET SUPABASE URL + KEY TO SYNC).";
+        return;
+      }
+
+      statusEl.textContent = "SYNCING NEW SQUARE...";
       try {
         await upsertRemoteItem(newItem);
         statusEl.textContent = "SAVED & SYNCED.";
@@ -630,8 +675,15 @@
         activeTag = "ALL";
         renderTags();
         renderGrid();
-        for (const it of items) {
-          await upsertRemoteItem(it);
+        if (isSupabaseConfigured()) {
+          try {
+            for (const it of items) {
+              await upsertRemoteItem(it);
+            }
+            statusEl.textContent = `IMPORTED & SYNCED (${items.length} ITEMS).`;
+          } catch (err) {
+            statusEl.textContent = `IMPORTED LOCALLY, SYNC_ERR: ${err.message}`;
+          }
         }
       }
     };
