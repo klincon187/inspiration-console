@@ -307,11 +307,12 @@
   <div id="modal" role="dialog" aria-modal="true">
     <div class="box" id="modalBox"></div>
   </div>
-
-  <script>
+<script>
     const STORAGE_KEY = "archive_board_v1";
-    // Point this to your deployed serverless function endpoint
     const SCRAPE_ENDPOINT = "/api/scrape"; // or "/.netlify/functions/scrape"
+
+    const SUPABASE_URL = "https://yrtxojslxwxlfhcmaksw.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_Q-7OcyWAgVQ1eN8jInrhqQ_VBucNIWZ";
 
     const SEED_ITEMS = [
       {
@@ -332,7 +333,7 @@
       }
     ];
 
-    let items = loadItems();
+    let items = loadLocalItems();
     let activeTag = "ALL";
     let selectedImage = "";
 
@@ -344,7 +345,16 @@
     const statusEl = document.getElementById("status");
     const pickerEl = document.getElementById("imagePicker");
 
-    function loadItems() {
+    function supabaseHeaders(extra = {}) {
+      return {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        "Content-Type": "application/json",
+        ...extra
+      };
+    }
+
+    function loadLocalItems() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return SEED_ITEMS;
@@ -355,8 +365,62 @@
       }
     }
 
-    function saveItems() {
+    function saveLocalItems() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    async function fetchRemoteItems() {
+      const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/archive_items?select=*&order=created_at.desc`;
+      const res = await fetch(endpoint, { headers: supabaseHeaders() });
+      if (!res.ok) throw new Error(`Supabase GET ${res.status}`);
+      const rows = await res.json();
+      return rows.map(r => ({
+        id: r.id,
+        url: r.url,
+        title: r.title,
+        description: r.description || "",
+        image: r.image,
+        tags: Array.isArray(r.tags) ? r.tags : []
+      }));
+    }
+
+    async function upsertRemoteItem(item) {
+      const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/archive_items`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: supabaseHeaders({ Prefer: "resolution=merge-duplicates,return=minimal" }),
+        body: JSON.stringify({
+          id: item.id,
+          url: item.url,
+          title: item.title,
+          description: item.description,
+          image: item.image,
+          tags: item.tags
+        })
+      });
+      if (!res.ok) throw new Error(`Supabase SAVE ${res.status}`);
+    }
+
+    async function deleteRemoteItem(id) {
+      const endpoint = `${SUPABASE_URL.replace(/\/+$/, "")}/rest/v1/archive_items?id=eq.${encodeURIComponent(id)}`;
+      const res = await fetch(endpoint, {
+        method: "DELETE",
+        headers: supabaseHeaders({ Prefer: "return=minimal" })
+      });
+      if (!res.ok) throw new Error(`Supabase DELETE ${res.status}`);
+    }
+
+    async function syncFromCloud(showMessage = false) {
+      try {
+        const remote = await fetchRemoteItems();
+        items = remote;
+        saveLocalItems();
+        renderTags();
+        renderGrid();
+        if (showMessage) statusEl.textContent = `SYNCED (${items.length} ITEMS).`;
+      } catch (err) {
+        if (showMessage) statusEl.textContent = `SYNC_ERR: ${err.message}`;
+      }
     }
 
     function parseTags(str) {
@@ -445,12 +509,17 @@
       `;
       modal.classList.add("open");
       document.getElementById("closeModalBtn").onclick = () => modal.classList.remove("open");
-      document.getElementById("delItemBtn").onclick = () => {
+      document.getElementById("delItemBtn").onclick = async () => {
         items = items.filter(x => x.id !== id);
-        saveItems();
+        saveLocalItems();
         renderTags();
         renderGrid();
         modal.classList.remove("open");
+        try {
+          await deleteRemoteItem(id);
+        } catch (err) {
+          statusEl.textContent = `DEL_SYNC_ERR: ${err.message}`;
+        }
       };
     }
 
@@ -494,7 +563,7 @@
       statusEl.textContent = `CUSTOM IMAGE SELECTED: ${u}`;
     };
 
-    document.getElementById("saveBtn").onclick = () => {
+    document.getElementById("saveBtn").onclick = async () => {
       const url = document.getElementById("urlInput").value.trim();
       const title = document.getElementById("titleInput").value.trim() || url;
       const description = document.getElementById("descInput").value.trim();
@@ -506,15 +575,17 @@
         return;
       }
 
-      items.unshift({
+      const newItem = {
         id: String(Date.now()),
         url,
         title,
         description,
         image,
         tags
-      });
-      saveItems();
+      };
+
+      items.unshift(newItem);
+      saveLocalItems();
       renderTags();
       renderGrid();
 
@@ -525,8 +596,14 @@
       document.getElementById("customImgInput").value = "";
       pickerEl.innerHTML = "";
       selectedImage = "";
-      statusEl.textContent = "SAVED.";
       drawer.classList.remove("open");
+
+      try {
+        await upsertRemoteItem(newItem);
+        statusEl.textContent = "SAVED & SYNCED.";
+      } catch (err) {
+        statusEl.textContent = `SAVED LOCALLY, SYNC_ERR: ${err.message}`;
+      }
     };
 
     modal.onclick = (e) => {
@@ -549,15 +626,19 @@
       const parsed = JSON.parse(await file.text());
       if (Array.isArray(parsed)) {
         items = parsed;
-        saveItems();
+        saveLocalItems();
         activeTag = "ALL";
         renderTags();
         renderGrid();
+        for (const it of items) {
+          await upsertRemoteItem(it);
+        }
       }
     };
 
     renderTags();
     renderGrid();
+    syncFromCloud(false);
   </script>
 </body>
 </html>
